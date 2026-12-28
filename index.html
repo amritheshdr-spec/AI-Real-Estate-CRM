@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport"
+      content="width=device-width, initial-scale=1">
+
+<title>Harbour AI CRM</title>
+
+<style>
+
+body {
+    font-family: Arial, sans-serif;
+    background: #edf3f6;
+    color: #173649;
+    max-width: 1100px;
+    margin: 30px auto;
+    padding: 15px;
+}
+
+h1 {
+    background: #102d41;
+    color: white;
+    padding: 25px;
+    border-radius: 12px;
+}
+
+section, article {
+    background: white;
+    padding: 20px;
+    margin: 15px 0;
+    border-radius: 12px;
+    box-shadow: 0 3px 8px #00000010;
+}
+
+input, select, textarea {
+    padding: 10px;
+    margin: 6px;
+    border: 1px solid #b8c8cf;
+    border-radius: 6px;
+    font-size: 15px;
+    max-width: 90%;
+}
+
+button {
+    padding: 11px 18px;
+    margin: 5px;
+    background: #00766b;
+    color: white;
+    border: none;
+    border-radius: 7px;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #004e46;
+}
+
+textarea {
+    width: 95%;
+    min-height: 80px;
+}
+
+#status {
+    padding: 12px;
+    background: #fff3ce;
+    position: sticky;
+    top: 0;
+}
+
+#metrics {
+    color: #00766b;
+}
+
+pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+label {
+    display: inline-block;
+    margin: 5px;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<h1>Harbour AI Real Estate CRM</h1>
+
+<p id="status">
+    Enter your access key.
+</p>
+
+<section>
+
+<h2>CRM Login</h2>
+
+<input
+    type="password"
+    id="key"
+    placeholder="Enter your access key"
+    autocomplete="off"
+>
+
+<button id="load">
+    Open or refresh
+</button>
+
+<button id="lock">
+    Lock
+</button>
+
+</section>
+
+
+<main id="work" hidden>
+
+<section>
+
+<h2>AI Customer Assistant</h2>
+
+<textarea
+    id="note"
+    placeholder="Enter the customer message">
+</textarea>
+
+<br>
+
+<button id="parse">
+    Suggest fields
+</button>
+
+<pre id="proposal"></pre>
+
+</section>
+
+
+<section>
+
+<h2>Register New Customer</h2>
+
+<form id="form">
+
+<label>
+    Event ID
+
+    <input
+        name="event"
+        value="web-001"
+        required
+    >
+</label>
+
+<label>
+    Customer alias
+
+    <input
+        name="alias"
+        value="Sam"
+        required
+    >
+</label>
+
+<label>
+    Location
+
+    <select name="area">
+
+        <option>Dubai Marina</option>
+
+        <option>JVC</option>
+
+        <option>Business Bay</option>
+
+    </select>
+
+</label>
+
+<label>
+    Purpose
+
+    <select name="purpose">
+
+        <option>Buy</option>
+
+        <option>Rent</option>
+
+    </select>
+
+</label>
+
+<label>
+    Bedrooms
+
+    <input
+        name="beds"
+        type="number"
+        min="0"
+        max="10"
+        value="2"
+        required
+    >
+
+</label>
+
+<label>
+    Budget AED (annual for rent)
+
+    <input
+        name="budget"
+        type="number"
+        min="1"
+        value="1500000"
+        required
+    >
+
+</label>
+
+<br>
+
+<button type="submit">
+    Save verified enquiry
+</button>
+
+</form>
+
+</section>
+
+
+<section>
+
+<h2>Sales Dashboard</h2>
+
+<h2 id="metrics"></h2>
+
+<details>
+
+    <summary>Property inventory</summary>
+
+    <pre id="homes"></pre>
+
+</details>
+
+</section>
+
+
+<h2>Customer Management</h2>
+
+<div id="cards"></div>
+
+</main>
+
+
+<script>
+
+// Find HTML elements
+const el = id => document.getElementById(id);
+
+
+// Display status messages
+const statusLine = text => {
+    el("status").textContent = text;
+};
+
+
+// Format money
+const money = n => {
+    return "AED " + n.toLocaleString("en-US");
+};
+
+
+// Convert time into Dubai time
+const when = n => {
+
+    return new Date(n * 1000).toLocaleString(
+        "en-GB",
+        {timeZone: "Asia/Dubai"}
+    );
+
+};
+
+
+// Create HTML elements
+function put(parent, tag, text) {
+
+    const node = document.createElement(tag);
+
+    node.textContent = text;
+
+    parent.append(node);
+
+    return node;
+
+}
+
+
+// Connect frontend with backend
+async function api(path, data) {
+
+    const options = {
+
+        headers: {
+
+            "Authorization":
+                "Bearer " + el("key").value.trim(),
+
+            "Content-Type":
+                "application/json"
+
+        }
+
+    };
+
+    if (data) {
+
+        options.method = "POST";
+
+        options.body = JSON.stringify(data);
+
+    }
+
+    const response = await fetch(path, options);
+
+    const value = await response.json();
+
+    if (!response.ok) {
+
+        throw Error(JSON.stringify(value.detail));
+
+    }
+
+    return value;
+
+}
+
+
+// Handle errors
+async function attempt(fn) {
+
+    statusLine("Working...");
+
+    try {
+
+        statusLine(
+            await fn() || "Ready"
+        );
+
+    } catch (error) {
+
+        statusLine(error.message);
+
+    }
+
+}
+
+
+// Create each customer card
+function card(lead, now) {
+
+    const box = put(
+        el("cards"),
+        "article",
+        ""
+    );
+
+    const id = lead.id;
+
+    put(
+
+        box,
+
+        "h3",
+
+        "#" + id + " | " +
+        lead.alias + " | " +
+        lead.stage
+
+    );
+
+    put(
+
+        box,
+
+        "p",
+
+        [
+
+            lead.owner,
+
+            lead.area,
+
+            lead.purpose,
+
+            lead.beds + "+ Bedrooms",
+
+            money(lead.budget),
+
+            lead.event
+
+        ].join(" | ")
+
+    );
+
+
+    // Show follow-up deadlines
+    if (lead.stage === "New") {
+
+        const label = now >= lead.due
+            ? "Overdue since "
+            : "Follow-up due ";
+
+        put(
+
+            box,
+
+            "p",
+
+            label + when(lead.due) + " Dubai"
+
+        );
+
+    }
+
+
+    // Display customer history
+    const history = lead.history.map(
+
+        h => h.action + " " + when(h.stamp)
+
+    );
+
+    put(
+
+        box,
+
+        "small",
+
+        history.join(" / ")
+
+    );
+
+
+    // Display property viewing
+    if (lead.visit) {
+
+        put(
+
+            box,
+
+            "p",
+
+            "Viewing: " +
+            lead.visit.ref + " " +
+            when(lead.visit.slot)
+
+        );
+
+    }
+
+
+    // Display completed deal
+    if (lead.deal) {
+
+        put(
+
+            box,
+
+            "p",
+
+            "Property: " + lead.deal.ref +
+            " | Sale: " + money(lead.deal.amount) +
+            " | Commission: " + money(lead.deal.fee)
+
+        );
+
+    }
+
+
+    // Stop editing closed deals
+    if (["Won", "Lost"].includes(lead.stage)) {
+
+        return;
+
+    }
+
+
+    // Display matching properties
+    const options = lead.matches.map(
+
+        h => h.ref + " " + money(h.price)
+
+    );
+
+    put(
+
+        box,
+
+        "p",
+
+        options.join(" / ") ||
+        "No matching property"
+
+    );
+
+
+    // Create property selection
+    const ref = put(box, "select", "");
+
+    lead.matches.forEach(
+
+        h => put(ref, "option", h.ref)
+
+    );
+
+
+    // Create viewing time input
+    const slot = put(box, "input", "");
+
+    slot.type = "datetime-local";
+
+    slot.step = "3600";
+
+    slot.title = "Select a future whole hour in Dubai";
+
+
+    ref.hidden = slot.hidden =
+        lead.stage !== "Contacted";
+
+
+    if (!slot.hidden) {
+
+        put(
+
+            box,
+
+            "small",
+
+            " Select Dubai time at a whole hour "
+
+        );
+
+    }
+
+
+    // Create accepted price input
+    const amount = put(box, "input", "");
+
+    amount.type = "number";
+
+    amount.placeholder = "Accepted AED";
+
+    amount.hidden = lead.stage !== "Offer";
+
+
+    // Sales stages
+    const next = {
+
+        New: "Contacted",
+
+        Contacted: "Viewing",
+
+        Viewing: "Offer",
+
+        Offer: "Won"
+
+    };
+
+
+    // Create sales stage buttons
+    for (const stage of [next[lead.stage], "Lost"]) {
+
+        const button = put(box, "button", stage);
+
+        button.onclick = () => attempt(async () => {
+
+            if (!confirm(
+
+                "Move customer #" +
+                id + " to " + stage + "?"
+
+            )) {
+
+                return "Cancelled";
+
+            }
+
+            const body = {stage};
+
+            if (stage === "Viewing") {
+
+                body.slot = slot.value.slice(0, 16);
+
+                body.ref = ref.value;
+
+            }
+
+            if (stage === "Won") {
+
+                body.amount = Number(amount.value);
+
+            }
+
+            await api("/move/" + id, body);
+
+            await refresh();
+
+            return "Recorded " + stage;
+
+        });
+
+    }
+
+
+    // Create AI reply button
+    const button = put(
+
+        box,
+
+        "button",
+
+        "Draft only"
+
+    );
+
+    const output = put(
+
+        box,
+
+        "pre",
+
+        ""
+
+    );
+
+
+    button.onclick = () => attempt(async () => {
+
+        output.textContent = "";
+
+        const response = await api(
+
+            "/draft/" + id,
+
+            {}
+
+        );
+
+        output.textContent = response.text;
+
+        return "Review the reply. Nothing sent.";
+
+    });
+
+}
+
+
+// Refresh the dashboard
+async function refresh() {
+
+    const s = await api("/board");
+
+    el("work").hidden = false;
+
+    el("cards").replaceChildren();
+
+    const won = s.leads.filter(
+
+        lead => lead.deal
+
+    );
+
+    const fees = won.reduce(
+
+        (total, lead) => total + lead.deal.fee,
+
+        0
+
+    );
+
+    el("metrics").textContent =
+
+        s.leads.length + " Leads | " +
+
+        won.length + " Won | " +
+
+        money(fees) + " Commission";
+
+
+    el("homes").textContent = s.homes.map(
+
+        h => [
+
+            h.ref,
+
+            h.area,
+
+            h.purpose,
+
+            h.beds + " BR",
+
+            money(h.price),
+
+            h.active ? "Available" : "Unavailable"
+
+        ].join(" | ")
+
+    ).join("\\n").replaceAll("\\n", "\n");
+
+
+    s.leads.forEach(
+
+        lead => card(lead, s.now)
+
+    );
+
+}
+
+
+// Login
+el("load").onclick = () => attempt(refresh);
+
+
+// Logout
+el("lock").onclick = () => {
+
+    el("key").value = "";
+
+    location.reload();
+
+};
+
+
+el("key").oninput = () => {
+
+    el("work").hidden = true;
+
+};
+
+
+// AI extraction
+el("parse").onclick = () => attempt(async () => {
+
+    el("proposal").textContent = "";
+
+    const result = await api(
+
+        "/extract",
+
+        {
+            text: el("note").value
+        }
+
+    );
+
+    el("proposal").textContent = JSON.stringify(
+
+        result,
+
+        null,
+
+        2
+
+    );
+
+    return "Review the AI results and enter verified fields.";
+
+});
+
+
+// Save customer
+el("form").onsubmit = event => {
+
+    event.preventDefault();
+
+    attempt(async () => {
+
+        const data = Object.fromEntries(
+
+            new FormData(event.target)
+
+        );
+
+        data.beds = Number(data.beds);
+
+        data.budget = Number(data.budget);
+
+        const result = await api(
+
+            "/leads",
+
+            data
+
+        );
+
+        await refresh();
+
+        return (
+
+            result.replay
+                ? "Already saved #"
+                : "Saved #"
+
+        ) + result.id;
+
+    });
+
+};
+
+</script>
+
+</body>
+
+</html>
+
